@@ -843,6 +843,7 @@ body { font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .rb * { animation: none !important; transition: none !important; } }
 /* ♠ 柴郡貓的怪問題（.cx）與樹洞裡的悄悄話（.wx） */
 .cx-msg, .wx-msg { text-align: center; color: var(--rose-deep); font-size: 13px; font-weight: 700; margin: 4px 0 8px; min-height: 18px; }
+.wx-msg { white-space: pre-line; }
 .cx-q { background: var(--paper); border-radius: 14px; padding: 14px 12px; box-shadow: var(--gold-frame), var(--chip-shadow); text-align: center; margin-bottom: 10px; animation: pxRise .5s cubic-bezier(.3, 1.4, .5, 1); }
 .cx-q .k { font-size: 11.5px; color: var(--muted); letter-spacing: .12em; }
 .cx-q .main { font: 900 18px/1.55 var(--serif); color: var(--plum); margin: 6px 0 2px; }
@@ -4021,6 +4022,14 @@ window.WhisperGame = (() => {
         <div class="wx-who" data-wx="who" hidden>${WHISPER_WHO.map((n) => `<button type="button" data-who="${esc(n)}">${esc(n)}</button>`).join('')}</div>
         <textarea data-wx="ta" maxlength="600" placeholder="在這裡寫下你的悄悄話……（可以照著上面的提示寫，也可以自由發揮）"></textarea>
         <div class="wx-count" data-wx="count">0 字</div>
+        <div class="cx-who">
+          <div class="lb">🎓 誰的悄悄話？（只有老師看得到，Padlet 上不會出現名字）</div>
+          <div class="row">
+            <label>班級<input data-wx="stuClass" maxlength="10" placeholder="例：301" autocomplete="off"></label>
+            <label>座號<input data-wx="stuSeat" maxlength="4" inputmode="numeric" placeholder="例：12" autocomplete="off"></label>
+            <label>姓名<input data-wx="stuName" maxlength="12" placeholder="你的名字" autocomplete="off"></label>
+          </div>
+        </div>
         <div class="wx-row">
           <button class="btn wx-main" type="button" data-wx="send">🍃 複製並掛上藏書樹（Padlet）</button>
           <button class="btn" type="button" data-wx="copy">📋 只複製</button>
@@ -4028,7 +4037,7 @@ window.WhisperGame = (() => {
       </div>
       <div class="wx-leaves"><div class="row" data-wx="leaves"></div><span data-wx="leafText"></span></div>
       <a class="wx-pad" href="${esc(window.WHISPER_PADLET)}" target="_blank" rel="noopener">🌳 打開樹洞 Padlet，看看大家的葉子 ↗<small>在 Padlet 按「＋」，貼上你的悄悄話就完成了</small></a>
-      <p class="wx-note">草稿只暫存在這台裝置的瀏覽器裡；按下「掛上藏書樹」才會帶你到 Padlet 張貼。<br>樹洞守則：可以天馬行空，但請溫柔對待別人的葉子。</p>
+      <p class="wx-note">草稿只暫存在這台裝置的瀏覽器裡；按下按鈕後，悄悄話會交到老師的學習紀錄表，「掛上藏書樹」再帶你到 Padlet 匿名張貼。<br>樹洞守則：可以天馬行空，但請溫柔對待別人的葉子。</p>
     </div>`;
   }
 
@@ -4068,25 +4077,53 @@ window.WhisperGame = (() => {
       };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, fallback); else fallback();
     }
+    // 學生資料：記在這台裝置，下次不用重打（也沿用「柴郡貓的怪問題」「後山厚閱讀」填過的）
+    const peek = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+    const who0 = store.get('who', null) || peek('oddq3:who') || peek('houshan:who') || {};
+    const WHO_F = [['stuClass', 'cls', '班級'], ['stuSeat', 'seat', '座號'], ['stuName', 'name', '姓名']];
+    WHO_F.forEach(([f, k]) => { q(f).value = who0[k] || ''; q(f).oninput = () => q(f).classList.remove('bad'); });
+    const stuNow = () => ({ cls: q('stuClass').value.trim(), seat: q('stuSeat').value.trim(), name: q('stuName').value.trim() });
+    let lastSent = '';
     function ready() {
       if (!kind) { msg.textContent = '先挑一種悄悄話吧！'; return false; }
       if ([...ta.value.replace(/\s/g, '')].length < 5) { msg.textContent = '再多說一點點吧，樹洞在聽 👂'; ta.focus(); return false; }
+      const stu = stuNow(), miss = WHO_F.filter(([, k]) => !stu[k]);
+      if (miss.length) {
+        miss.forEach(([f]) => q(f).classList.add('bad')); q(miss[0][0]).focus();
+        msg.textContent = `樹洞小小聲問：「這片葉子是誰的？請填上${miss.map((m) => m[2]).join('、')}。」`; return false;
+      }
+      store.set('who', stu);
       return true;
     }
+    // 送一筆紀錄到老師的 Google 試算表；同一段內容只送一次（先按「只複製」再按「掛上」不會重複）
+    function record() {
+      const text = ta.value.trim(), key = kind.k + '\n' + text;
+      if (key === lastSent) return true;
+      const stu = stuNow();
+      const ok = window.sendRecord && window.sendRecord({ type: 'whisper', cls: stu.cls, seat: stu.seat, name: stu.name, kind: kind.name, text });
+      if (ok) lastSent = key;
+      return ok;
+    }
+    const SENT_NOTE = '\n📮 這片葉子也交到老師的學習紀錄表了。';
 
     root.querySelectorAll('[data-kind]').forEach((b) => { b.onclick = () => { pickKind(b.dataset.kind); ta.focus(); }; });
     q('nextHint').onclick = () => { if (!kind) return; hi = (hi + 1) % kind.hints.length; q('hint').textContent = '提示：' + kind.hints[hi]; };
     root.querySelectorAll('[data-who]').forEach((b) => { b.onclick = () => { ta.value = (ta.value ? ta.value.replace(/\s+$/, '') + '\n' : '') + `致${b.dataset.who}：`; ta.focus(); count(); }; });
     ta.addEventListener('input', count);
-    q('copy').onclick = () => { if (ready()) copyText(leafText()); };
+    q('copy').onclick = () => {
+      if (!ready()) return;
+      const sent = record();
+      copyText(leafText(), () => { if (sent) msg.textContent += SENT_NOTE; });
+    };
     q('send').onclick = () => {
       if (!ready()) return;
       // 先開分頁（避免被瀏覽器擋下彈出視窗），再複製文字
       window.open(window.WHISPER_PADLET, '_blank', 'noopener');
+      const sent = record();
       copyText(leafText(), () => {
         memLeaves = leaves() + 1; store.set('leaves', memLeaves);
-        ta.value = ''; count(); renderLeaves();
-        msg.textContent = '🍃 已複製並打開 Padlet！按「＋」貼上，你的葉子就長出來了。';
+        ta.value = ''; count(); renderLeaves(); lastSent = '';
+        msg.textContent = '🍃 已複製並打開 Padlet！按「＋」貼上，你的葉子就長出來了。' + (sent ? SENT_NOTE : '');
       });
     };
 

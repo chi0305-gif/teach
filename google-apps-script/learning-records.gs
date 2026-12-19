@@ -10,9 +10,13 @@
  *      按「部署」，依畫面授權，複製「網頁應用程式網址」（結尾是 /exec）。
  *   4. 把網址交給 Claude，接到網站上。
  *
- * 網站會送來兩種紀錄，各自放在一個工作表：
+ * 網站會送來三種紀錄，各自放在一個工作表：
  *   houshan → 「後山厚閱讀」：學生蓋印章時
  *   oddq    → 「柴郡貓思辨卡」：學生完成思辨卡時
+ *   whisper → 「樹洞悄悄話」：學生按「複製並掛上藏書樹」或「只複製」時
+ *
+ * 更新這個程式後，要到「部署」→「管理部署作業」→ 鉛筆（編輯）→ 版本選「新版本」→「部署」，
+ * 網址不會改變，但新程式要重新部署才會生效。
  */
 
 const SHEETS = {
@@ -25,6 +29,11 @@ const SHEETS = {
     name: '柴郡貓思辨卡',
     header: ['時間', '班級', '座號', '姓名', '冊次', '課次', '問題', '關卡', '思辨卡內容'],
     row: (d) => [d.cls, d.seat, d.name, d.book, d.lesson, d.question, d.level, d.card]
+  },
+  whisper: {
+    name: '樹洞悄悄話',
+    header: ['時間', '班級', '座號', '姓名', '悄悄話種類', '內容'],
+    row: (d) => [d.cls, d.seat, d.name, d.kind, d.text]
   }
 };
 
@@ -36,7 +45,7 @@ function doPost(e) {
   lock.tryLock(10000);
   try {
     const d = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    const def = SHEETS[d.type];
+    const def = SHEETS[d.type] || other(d);
     if (!def) return reply({ ok: false, error: 'unknown type' });
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sh = ss.getSheetByName(def.name) || ss.insertSheet(def.name);
@@ -52,6 +61,13 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// 網站以後新增的紀錄種類：程式還沒更新時，先放進以種類命名的工作表，資料不會遺失
+function other(d) {
+  if (!d || !/^[a-z0-9_]{1,30}$/i.test(String(d.type || ''))) return null;
+  const keys = Object.keys(d).filter((k) => k !== 'type').slice(0, 20);
+  return { name: '其他紀錄-' + d.type, header: ['時間'].concat(keys), row: (x) => keys.map((k) => x[k]) };
 }
 
 // 用瀏覽器打開網址時顯示這行字，代表部署成功
