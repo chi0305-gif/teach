@@ -5066,7 +5066,11 @@ window.HoushanSEL = (() => {
     // 送一筆紀錄到老師的 Google 試算表（有設定網址才會送）
     const stars = u.quiz.filter((_, k) => st.quiz[k] && st.quiz[k].tries === 1).length;
     const mood = get('mood', null), theme = HOUSHAN_THEMES.find((t) => t.k === u.theme);
-    const sent = window.sendRecord && window.sendRecord({ type: 'houshan', cls: w.cls, seat: w.seat, name: w.name, theme: theme ? theme.name : '', unit: u.title, exit: ta.value.trim(), stars: `${stars}/${u.quiz.length}`, mood: mood != null && HOUSHAN_MOODS[mood] ? HOUSHAN_MOODS[mood].name : '' });
+    // 同一位學生、同一站、同樣的出口卡只送一次（連按蓋章不會在試算表重複好幾列）
+    const sig = [w.cls, w.seat, w.name, ta.value.trim()].join('|'), sentMap = get('sent', {});
+    const again = sentMap[u.id] === sig;
+    const sent = again || (window.sendRecord && window.sendRecord({ type: 'houshan', cls: w.cls, seat: w.seat, name: w.name, theme: theme ? theme.name : '', unit: u.title, exit: ta.value.trim(), stars: `${stars}/${u.quiz.length}`, mood: mood != null && HOUSHAN_MOODS[mood] ? HOUSHAN_MOODS[mood].name : '' }));
+    if (sent && !again) { sentMap[u.id] = sig; set('sent', sentMap); }
     msg.innerHTML = `<span class="hs-pop">後山<br>印章</span> ${esc(w.cls)} 班 ${esc(w.seat)} 號 ${esc(w.name)}，蓋章成功！你已經收集 ${get('stamps', []).length} / ${HOUSHAN_UNITS.length} 枚印章。${sent ? '<br>📮 出口卡已交出，會存進老師的學習紀錄表。' : ''}`;
   }
 
